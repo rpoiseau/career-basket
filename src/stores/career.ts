@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { AmateurTeam, Attributes, Career, Ligue, Player, SeasonRecord, Standing, StatLine } from '../game/types'
+import type { AmateurTeam, Attributes, Career, Ligue, Player, SeasonRecord, Standing, StatLine, Team } from '../game/types'
 import type { CreationChoice } from '../game/creation'
 import { buildPlayer } from '../game/creation'
 import { ATTR_KEYS, ATTR_LABELS, applyDeltas, overall, profilFromAttrs } from '../game/attributes'
@@ -24,6 +24,7 @@ import {
   type MatchScenario,
 } from '../game/match'
 import {
+  beatsInPlayIn,
   decisiveGameFlavor,
   firstRoundOpponent,
   laterRoundOpponent,
@@ -93,6 +94,7 @@ export type Phase =
   | 'training' // entraînement d'intersaison
   | 'event' // évènement narratif de saison
   | 'keyGame' // match-clé jouable
+  | 'playin' // manche(s) de play-in jouable(s) (si classé 7e à 10e de conférence)
   | 'playoffs' // manches de playoffs jouables (si qualifié)
   | 'recap' // bilan de saison
   | 'national' // été de sélection nationale, si invité (JO / Coupe du monde)
@@ -153,6 +155,24 @@ export interface MomentOutcome {
   scoreText: string
   /** Dernier moment de la séquence : place au bilan complet plutôt qu'au moment suivant. */
   final: boolean
+}
+
+/**
+ * État d'un play-in en cours pour l'équipe du joueur (classée 7e à 10e) : le vrai tableau à
+ * 4 équipes, sauf que seules les manches qui la concernent sont jouées — le reste du tableau
+ * est tranché en simulation automatique dès que son issue est nécessaire.
+ */
+interface PlayInProgress {
+  seeds: { s7: Team; s8: Team; s9: Team; s10: Team }
+  group: 'haut' | 'bas'
+  /** Équipe affrontée à la manche en cours. */
+  opponent: Team
+  /** Adversaire de l'éventuelle manche d'élimination (le dernier ticket), déjà tranché en
+   * simulation automatique : vainqueur du 9v10 (groupe haut) ou perdant du 7v8 (groupe bas). */
+  eliminationOpponent: Team
+  /** Seed 7 déjà connu quand il ne dépend pas du joueur (groupe bas : vainqueur du 7v8). */
+  knownSeed7: Team | null
+  stage: 'premier' | 'elimination'
 }
 
 /** Bilan d'une série de playoffs une fois la manche décisive résolue. */
@@ -241,6 +261,7 @@ interface Persisted {
   playoffRound: number
   playoffAdversaire: { teamId: string; force: number } | null
   playInRecit: string[]
+  playInProgress: PlayInProgress | null
   seriesBuildup: SeriesBuildupState | null
   seriesResult: SeriesResult | null
   playoffGames: NonNullable<SeasonRecord['playoffGames']>
@@ -294,6 +315,8 @@ export const useCareerStore = defineStore('career', () => {
   const playoffRound = ref(0)
   const playoffAdversaire = ref<{ teamId: string; force: number } | null>(null)
   const playInRecit = ref<string[]>([])
+  /** Play-in en cours, si l'équipe du joueur est classée 7e à 10e de conférence. */
+  const playInProgress = ref<PlayInProgress | null>(null)
   /** Manches déjà simulées de la série en cours, en attendant la manche décisive. */
   const seriesBuildup = ref<SeriesBuildupState | null>(null)
   const seriesResult = ref<SeriesResult | null>(null)
@@ -460,6 +483,7 @@ export const useCareerStore = defineStore('career', () => {
     playoffRound.value = 0
     playoffAdversaire.value = null
     playInRecit.value = []
+    playInProgress.value = null
     seriesBuildup.value = null
     seriesResult.value = null
     playoffGames.value = []
@@ -643,6 +667,7 @@ export const useCareerStore = defineStore('career', () => {
     playoffRound.value = 0
     playoffAdversaire.value = null
     playInRecit.value = []
+    playInProgress.value = null
     seriesBuildup.value = null
     seriesResult.value = null
     playoffGames.value = []
@@ -779,7 +804,11 @@ export const useCareerStore = defineStore('career', () => {
     }
 
     keyGameOutcome.value = outcome
-    resolvePlayoffDecisive(outcome)
+    if (phase.value === 'playin') {
+      resolvePlayInDecisive(outcome)
+    } else {
+      resolvePlayoffDecisive(outcome)
+    }
     save()
   }
 
@@ -850,31 +879,159 @@ export const useCareerStore = defineStore('career', () => {
       return
     }
 
-    // Seeding réel : le tableau 1-8 se construit à partir du classement de conférence,
-    // le play-in tranchant les 7e et 8e places (format réel, même si le joueur n'y est
-    // pas engagé — il faut connaître les deux occupants pour lui donner un adversaire).
+    // Seeding réel : le tableau 1-8 se construit à partir du classement de conférence. Si le
+    // joueur est classé 1-6, il est direct ; classé 7-10, sa propre qualification se joue
+    // au play-in (voir `beginPlayIn`) — seul le reste du tableau (qui ne le concerne pas)
+    // est tranché en simulation automatique.
     const ranked = teamsByConfRank(c.league, team.conference)
-    const seeds7to10 = ranked.slice(6, 10) as [typeof ranked[0], typeof ranked[0], typeof ranked[0], typeof ranked[0]]
-    const playIn = resolvePlayIn(subRng('playin'), seeds7to10)
+    playInRecit.value = []
 
-    let seedToi: number | null = null
     if (bilan.rangConf <= 6) {
-      seedToi = bilan.rangConf
-      playInRecit.value = []
-    } else {
-      playInRecit.value = playIn.recit
-      if (playIn.seed7.id === team.id) seedToi = 7
-      else if (playIn.seed8.id === team.id) seedToi = 8
-    }
-
-    if (seedToi == null) {
-      finalizeSeason('Play-in')
+      const seeds7to10 = ranked.slice(6, 10) as [Team, Team, Team, Team]
+      const playIn = resolvePlayIn(subRng('playin'), seeds7to10)
+      const bySeed = seedsOneToEight(ranked.slice(0, 6), playIn)
+      const opponent = firstRoundOpponent(bilan.rangConf, bySeed)
+      beginPlayoffRound(1, opponent)
       save()
       return
     }
 
-    const bySeed = seedsOneToEight(ranked.slice(0, 6), playIn)
+    const seeds7to10 = ranked.slice(6, 10) as [Team, Team, Team, Team]
+    beginPlayIn(bilan.rangConf, seeds7to10)
+    save()
+  }
+
+  /**
+   * Lance le play-in pour l'équipe du joueur (classée 7e à 10e de conférence) : format réel
+   * à 4 équipes (7v8, 9v10 puis le dernier ticket), mais seules les manches où l'équipe du
+   * joueur joue sa qualification sont disputées par lui — le reste du tableau, qui ne le
+   * concerne pas, est tranché en simulation automatique dès que son issue est nécessaire.
+   */
+  function beginPlayIn(seedToi: number, seeds: [Team, Team, Team, Team]) {
+    const c = career.value
+    if (!c) return
+    const [s7, s8, s9, s10] = seeds
+    const group: 'haut' | 'bas' = seedToi <= 8 ? 'haut' : 'bas'
+    const opponent = group === 'haut' ? (seedToi === 7 ? s8 : s7) : seedToi === 9 ? s10 : s9
+
+    let eliminationOpponent: Team
+    let knownSeed7: Team | null
+    if (group === 'haut') {
+      // Le 9v10 ne concerne pas le joueur : son vainqueur sera l'adversaire du dernier
+      // ticket si le joueur perd son 7v8.
+      eliminationOpponent = beatsInPlayIn(subRng('playin-autre'), s9, s10) ? s9 : s10
+      knownSeed7 = null
+    } else {
+      // Le 7v8 ne concerne pas le joueur : son vainqueur prend directement le 7e seed, son
+      // perdant sera l'adversaire du dernier ticket si le joueur gagne son 9v10.
+      const winnerA = beatsInPlayIn(subRng('playin-autre'), s7, s8) ? s7 : s8
+      eliminationOpponent = winnerA.id === s7.id ? s8 : s7
+      knownSeed7 = winnerA
+    }
+
+    playInProgress.value = { seeds: { s7, s8, s9, s10 }, group, opponent, eliminationOpponent, knownSeed7, stage: 'premier' }
+    startPlayInGame(opponent, group === 'haut' ? 'Play-in — Match du 7e seed' : 'Play-in — 9e vs 10e seed')
+  }
+
+  /** Prépare le money time d'une manche de play-in jouable. */
+  function startPlayInGame(opponent: Team, titre: string) {
+    const c = career.value
+    const progress = playInProgress.value
+    if (!c || !progress) return
+    keyGameContext.value = 'playoffs'
+    const scenario = generateMatch(subRng(`playin-${progress.stage}-decisif`), c.player, opponent.id)
+    keyGameScenario.value = { ...scenario, moment: { ...scenario.moment, titre } }
+    keyGameLog.value = []
+    keyGameTally.value = { pointsPerso: 0, assistsPerso: 0 }
+    keyGameMomentResult.value = null
+    keyGameOutcome.value = null
+    phase.value = 'playin'
+  }
+
+  /**
+   * Consigne le résultat d'une manche jouable de play-in tout juste disputée. La suite
+   * (dernier ticket, qualification ou élimination) n'est tranchée qu'au clic du joueur sur
+   * « Continuer », via `continuePlayIn` — même logique différée que `continuePlayoffs`.
+   */
+  function resolvePlayInDecisive(outcome: MatchOutcome) {
+    const progress = playInProgress.value
+    if (!progress) return
+    // Chaque manche de play-in est une élimination directe à part entière (pas une série) :
+    // un libellé dédié par manche évite de la confondre avec les manches auto-simulées d'une
+    // série de playoffs classique, où une seule est décisive.
+    const roundLabel =
+      progress.stage === 'elimination' ? 'Play-in · Dernier ticket' : progress.group === 'haut' ? 'Play-in · 7e/8e seed' : 'Play-in · 9e/10e seed'
+    playoffGames.value = [
+      ...playoffGames.value,
+      {
+        roundLabel,
+        numero: 1,
+        adversaire: `${progress.opponent.ville} ${progress.opponent.nom}`,
+        resultat: outcome.resultat,
+        ligne: outcome.ligne,
+        gagne: outcome.gagne,
+        points: outcome.points,
+        decisif: true,
+      },
+    ]
+  }
+
+  /**
+   * Poursuit après la manche de play-in qui vient d'être affichée : enchaîne sur le dernier
+   * ticket si la première manche ne suffit pas à trancher, ou acte la qualification (7e/8e
+   * seed) ou l'élimination.
+   */
+  function continuePlayIn() {
+    const c = career.value
+    const progress = playInProgress.value
+    const outcome = keyGameOutcome.value
+    if (!c || !progress || !outcome) return
+
+    if (progress.stage === 'premier') {
+      if (progress.group === 'haut' && outcome.gagne) {
+        // 7e seed acquis. Le dernier ticket se joue entre les deux équipes restantes, sans
+        // le joueur : on le tranche tout de suite.
+        const otherHaut = progress.seeds.s7.id === c.player.teamId ? progress.seeds.s8 : progress.seeds.s7
+        const seed8 = beatsInPlayIn(subRng('playin-dernier-ticket'), otherHaut, progress.eliminationOpponent)
+          ? otherHaut
+          : progress.eliminationOpponent
+        finishPlayIn(getTeam(c.player.teamId), seed8, 7)
+        return
+      }
+      if (progress.group === 'bas' && !outcome.gagne) {
+        // Défaite au 9v10 : élimination immédiate, comme dans le vrai format.
+        playInProgress.value = null
+        finalizeSeason('Play-in')
+        save()
+        return
+      }
+      // Encore une chance : le dernier ticket, face à l'adversaire déjà connu.
+      playInProgress.value = { ...progress, opponent: progress.eliminationOpponent, stage: 'elimination' }
+      startPlayInGame(progress.eliminationOpponent, 'Play-in — Match du dernier ticket')
+      save()
+      return
+    }
+
+    // Manche du dernier ticket.
+    if (!outcome.gagne) {
+      playInProgress.value = null
+      finalizeSeason('Play-in')
+      save()
+      return
+    }
+    const seed7 = progress.knownSeed7 ?? getTeam(c.player.teamId)
+    finishPlayIn(seed7, getTeam(c.player.teamId), 8)
+  }
+
+  /** Qualification actée (7e ou 8e seed) : construit le tableau 1-8 final et lance le 1er tour. */
+  function finishPlayIn(seed7: Team, seed8: Team, seedToi: 7 | 8) {
+    const c = career.value
+    if (!c) return
+    const team = getTeam(c.player.teamId)
+    const ranked = teamsByConfRank(c.league, team.conference)
+    const bySeed = seedsOneToEight(ranked.slice(0, 6), { seed7, seed8, recit: [] })
     const opponent = firstRoundOpponent(seedToi, bySeed)
+    playInProgress.value = null
     beginPlayoffRound(1, opponent)
     save()
   }
@@ -1147,6 +1304,7 @@ export const useCareerStore = defineStore('career', () => {
     seasonPending.value = null
     playoffRound.value = 0
     playoffAdversaire.value = null
+    playInProgress.value = null
     seriesBuildup.value = null
     seriesResult.value = null
     phase.value = 'recap'
@@ -1335,6 +1493,7 @@ export const useCareerStore = defineStore('career', () => {
       playoffRound: playoffRound.value,
       playoffAdversaire: playoffAdversaire.value,
       playInRecit: playInRecit.value,
+      playInProgress: playInProgress.value,
       seriesBuildup: seriesBuildup.value,
       seriesResult: seriesResult.value,
       playoffGames: playoffGames.value,
@@ -1393,6 +1552,7 @@ export const useCareerStore = defineStore('career', () => {
       playoffRound.value = data.playoffRound ?? 0
       playoffAdversaire.value = data.playoffAdversaire ?? null
       playInRecit.value = data.playInRecit ?? []
+      playInProgress.value = data.playInProgress ?? null
       seriesBuildup.value = data.seriesBuildup ?? null
       seriesResult.value = data.seriesResult ?? null
       playoffGames.value = data.playoffGames ?? []
@@ -1438,6 +1598,7 @@ export const useCareerStore = defineStore('career', () => {
     playoffRound,
     playoffAdversaire,
     playInRecit,
+    playInProgress,
     seriesResult,
     playoffGames,
     seasonRaces,
@@ -1468,6 +1629,7 @@ export const useCareerStore = defineStore('career', () => {
     advanceKeyGameMoment,
     resolveSeason,
     continuePlayoffs,
+    continuePlayIn,
     continueFromRecap,
     acceptNational,
     declineNational,

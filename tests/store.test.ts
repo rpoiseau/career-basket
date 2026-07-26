@@ -62,6 +62,11 @@ function step(career: ReturnType<typeof useCareerStore>) {
       else if (career.keyGameMomentResult) career.advanceKeyGameMoment()
       else career.chooseKeyGame(0)
       break
+    case 'playin':
+      if (career.keyGameOutcome) career.continuePlayIn()
+      else if (career.keyGameMomentResult) career.advanceKeyGameMoment()
+      else career.chooseKeyGame(0)
+      break
     case 'playoffs':
       if (career.keyGameOutcome) career.continuePlayoffs()
       else if (career.keyGameMomentResult) career.advanceKeyGameMoment()

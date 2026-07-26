@@ -167,6 +167,21 @@ const playoffResolveLabel = computed(() => {
   if (res.gagneSerie && career.playoffRound < PLAYOFF_ROUNDS) return 'Tour suivant →'
   return 'Voir le bilan →'
 })
+
+/** Matchs de play-in déjà joués, pour un aperçu compact. */
+const playInGames = computed(() => career.playoffGames.filter((g) => g.roundLabel.startsWith('Play-in')))
+
+const playInResolveLabel = computed(() => {
+  const progress = career.playInProgress
+  const outcome = career.keyGameOutcome
+  if (!progress || !outcome) return 'Continuer →'
+  if (progress.stage === 'premier') {
+    if (progress.group === 'haut' && outcome.gagne) return 'Tour suivant →'
+    if (progress.group === 'bas' && !outcome.gagne) return 'Voir le bilan →'
+    return 'Dernier ticket →'
+  }
+  return outcome.gagne ? 'Tour suivant →' : 'Voir le bilan →'
+})
 </script>
 
 <template>
@@ -348,6 +363,37 @@ const playoffResolveLabel = computed(() => {
       />
     </template>
 
+    <!-- PHASE PLAY-IN -->
+    <template v-else-if="career.phase === 'playin' && career.keyGameScenario">
+      <div class="panel border-court/40 bg-court/10 space-y-2 p-3 text-sm">
+        <div class="text-center">
+          🎟️ Play-in ·
+          {{ career.playInProgress?.stage === 'elimination' ? 'Dernier ticket' : 'Qualification directe' }}
+        </div>
+        <div v-if="playInGames.length" class="flex items-center justify-center gap-1.5 border-t border-line pt-2 text-xs">
+          <span
+            v-for="(g, i) in playInGames"
+            :key="g.roundLabel"
+            class="rounded-full px-2 py-0.5 font-semibold"
+            :class="g.gagne ? 'bg-emerald-400/15 text-emerald-300' : 'bg-red-500/15 text-red-300'"
+            >M{{ i + 1 }}</span
+          >
+        </div>
+      </div>
+      <PlayerCard :player="career.player" compact />
+      <KeyGameScene
+        :scenario="career.keyGameScenario"
+        :moment-outcome="career.keyGameMomentResult"
+        :outcome="career.keyGameOutcome"
+        label="Play-in"
+        icon="🎟️"
+        :resolve-label="playInResolveLabel"
+        @choose="career.chooseKeyGame($event)"
+        @advance-moment="career.advanceKeyGameMoment()"
+        @resolve="career.continuePlayIn()"
+      />
+    </template>
+
     <!-- PHASE PLAYOFFS -->
     <template v-else-if="career.phase === 'playoffs' && career.keyGameScenario">
       <div class="panel border-court/40 bg-court/10 space-y-2 p-3 text-sm">
@@ -375,6 +421,7 @@ const playoffResolveLabel = computed(() => {
         :scenario="career.keyGameScenario"
         :moment-outcome="career.keyGameMomentResult"
         :outcome="career.keyGameOutcome"
+        :series-result="career.seriesResult"
         label="Playoffs"
         icon="🏆"
         :resolve-label="playoffResolveLabel"

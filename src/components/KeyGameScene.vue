@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { MatchOutcome, MatchScenario } from '../game/match'
-import type { MomentOutcome } from '../stores/career'
+import type { MomentOutcome, SeriesResult } from '../stores/career'
 import { ATTR_LABELS } from '../game/attributes'
 
 // Match jouable (match-clé de saison régulière ou manche décisive de playoffs) : un money
@@ -8,7 +9,7 @@ import { ATTR_LABELS } from '../game/attributes'
 // à un attribut) et affiche son issue avant de passer au suivant ; la 3e agrège un bilan
 // complet. `label`/`icon`/`resolveLabel` permettent de réutiliser le même écran en saison
 // régulière et en playoffs.
-withDefaults(
+const props = withDefaults(
   defineProps<{
     scenario: MatchScenario
     momentOutcome: MomentOutcome | null
@@ -16,10 +17,26 @@ withDefaults(
     label?: string
     icon?: string
     resolveLabel?: string
+    /** Bilan de la série une fois la manche décisive résolue. Le reste de la série a pu être
+     * simulé automatiquement après cette manche : gagner le money time ne dit donc pas
+     * forcément qui remporte la série. */
+    seriesResult?: SeriesResult | null
   }>(),
-  { label: 'Money time', icon: '🔥', resolveLabel: 'Jouer la saison →' },
+  { label: 'Money time', icon: '🔥', resolveLabel: 'Jouer la saison →', seriesResult: null },
 )
 const emit = defineEmits<{ (e: 'choose', i: number): void; (e: 'advanceMoment'): void; (e: 'resolve'): void }>()
+
+/** En playoffs, c'est le sort de la série (pas seulement de la manche décisive) qui compte
+ * pour le visuel de victoire/défaite. */
+const wonOverall = computed(() => props.seriesResult?.gagneSerie ?? props.outcome?.gagne ?? false)
+
+/** La manche décisive n'a pas suffi à clore la série : des manches auto-simulées ont suivi
+ * et ont pu inverser son issue par rapport au money time que le joueur vient de disputer. */
+const seriesTwist = computed(() => {
+  const res = props.seriesResult
+  if (!res || !props.outcome) return false
+  return res.gagneSerie !== props.outcome.gagne
+})
 </script>
 
 <template>
@@ -28,13 +45,20 @@ const emit = defineEmits<{ (e: 'choose', i: number): void; (e: 'advanceMoment'):
     <template v-if="outcome">
       <div
         class="panel space-y-2 p-5 text-center"
-        :class="outcome.gagne ? 'border-emerald-400/40 bg-emerald-400/10' : 'border-red-500/30 bg-red-500/10'"
+        :class="wonOverall ? 'border-emerald-400/40 bg-emerald-400/10' : 'border-red-500/30 bg-red-500/10'"
       >
-        <div class="text-3xl">{{ outcome.gagne ? '🏆' : '💪' }}</div>
+        <div class="text-3xl">{{ wonOverall ? '🏆' : '💪' }}</div>
         <div class="text-lg font-black tabular-nums">{{ outcome.resultat }}</div>
         <div class="text-sm text-slate-300">vs {{ outcome.adversaire }}</div>
         <div class="text-sm font-semibold text-court-light">{{ outcome.ligne }}</div>
         <p class="pt-1 text-sm leading-relaxed text-slate-200">{{ outcome.resultText }}</p>
+        <p v-if="seriesTwist && seriesResult" class="pt-1 text-sm font-semibold leading-relaxed" :class="wonOverall ? 'text-emerald-300' : 'text-red-300'">
+          {{
+            wonOverall
+              ? `Mais le reste de la série a tourné en ta faveur : série remportée ${seriesResult.scoreToi}-${seriesResult.scoreEux}.`
+              : `Mais la série s'est jouée après ce match : élimination ${seriesResult.scoreToi}-${seriesResult.scoreEux}.`
+          }}
+        </p>
       </div>
       <button class="btn-primary mt-auto" @click="emit('resolve')">{{ resolveLabel }}</button>
     </template>

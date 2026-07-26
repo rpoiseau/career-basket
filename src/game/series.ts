@@ -115,7 +115,7 @@ export interface PlayInOutcome {
 }
 
 /** Probabilité de victoire d'un match de play-in, à partir du seul écart de force. */
-function beatsInPlayIn(rng: Rng, a: Team, b: Team): boolean {
+export function beatsInPlayIn(rng: Rng, a: Team, b: Team): boolean {
   return rng() < Math.max(0.2, Math.min(0.8, 0.5 + (a.force - b.force) / 150))
 }
 
