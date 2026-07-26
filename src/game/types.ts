@@ -271,6 +271,12 @@ export interface Player {
   matchsReportes: number
   /** Parcours amateur emprunté avant la draft (filière + équipe réelle). */
   parcoursAmateur?: { ligue: Ligue; teamId: string }
+  /**
+   * Potentiel de développement caché, tiré à la création, jamais affiché tel quel.
+   * 1.0 = courbe standard ; au-delà, progresse plus vite jeune et décline plus lentement
+   * en fin de carrière (voir `aging.ts::ageOneYear`). Jamais inférieur à 1 : ne pénalise pas.
+   */
+  potentiel: number
 }
 
 export interface Career {
@@ -367,4 +373,6 @@ export interface PantheonEntry {
   blessuresSubies: number
   /** Badges débloqués par cette carrière précise. */
   badges: string[]
+  /** Palier atteint par badge à paliers (1 = Bronze … 4 = Hall of Fame), indexé par id. */
+  badgeTiers?: Record<string, number>
 }

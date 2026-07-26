@@ -59,8 +59,9 @@ const summaryDeltas = computed(() =>
         <span
           v-for="[k, v] in summaryDeltas"
           :key="k"
-          class="rounded-full bg-emerald-400/15 px-2.5 py-1 text-xs font-semibold tabular-nums text-emerald-300"
-          >{{ ATTR_LABELS[k] }} +{{ v }}</span
+          class="rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums"
+          :class="v >= 0 ? 'bg-emerald-400/15 text-emerald-300' : 'bg-red-500/15 text-red-300'"
+          >{{ ATTR_LABELS[k] }} {{ v > 0 ? '+' : '' }}{{ v }}</span
         >
         <span
           class="rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums"

@@ -1,6 +1,16 @@
 import { isHallOfFame } from './awards'
 import type { Career } from './types'
 
+/** Libellés des paliers, index = niveau (0 = non débloqué). */
+export const TIER_LABELS = ['', 'Bronze', 'Argent', 'Or', 'Hall of Fame']
+
+/** Renvoie le plus haut palier atteint (0 à `thresholds.length`) pour une valeur cumulée. */
+function tierFromThresholds(value: number, thresholds: number[]): number {
+  let level = 0
+  for (const t of thresholds) if (value >= t) level++
+  return level
+}
+
 /** Badge transversal aux carrières : débloqué une fois, jamais retiré, persisté dans le panthéon. */
 export interface Badge {
   id: string
@@ -8,6 +18,11 @@ export interface Badge {
   description: string
   icone: string
   check: (career: Career) => boolean
+  /**
+   * Badges à paliers uniquement : niveau atteint (1 = Bronze … 4 = Hall of Fame).
+   * Absent pour les badges tout-ou-rien (`check` seul fait foi).
+   */
+  tier?: (career: Career) => number
 }
 
 function maxSameTeamSeasons(career: Career): number {
@@ -62,16 +77,18 @@ export const BADGES: Badge[] = [
   {
     id: 'iron-man',
     label: 'Iron Man',
-    description: 'Une carrière de 15 saisons ou plus.',
+    description: 'Longévité en carrière : 10 saisons (Bronze) à 20 saisons (Hall of Fame).',
     icone: '🛡️',
-    check: (c) => c.saisons.length >= 15,
+    tier: (c) => tierFromThresholds(c.saisons.length, [10, 15, 18, 20]),
+    check: (c) => c.saisons.length >= 10,
   },
   {
     id: 'multi-mvp',
     label: 'Multi-MVP',
-    description: 'Au moins 2 trophées de MVP en carrière.',
+    description: 'Trophées de MVP en carrière : 1 (Bronze) à 5 (Hall of Fame).',
     icone: '⭐',
-    check: (c) => c.cumul.mvp >= 2,
+    tier: (c) => tierFromThresholds(c.cumul.mvp, [1, 2, 3, 5]),
+    check: (c) => c.cumul.mvp >= 1,
   },
   {
     id: 'cendrillon',
@@ -96,14 +113,31 @@ export const BADGES: Badge[] = [
   },
   {
     id: 'century-club',
-    label: 'Club des 20 000',
-    description: '20 000 points ou plus marqués en carrière.',
+    label: 'Club des points',
+    description: 'Points marqués en carrière : 10 000 (Bronze) à 25 000 (Hall of Fame).',
     icone: '💯',
-    check: (c) => c.cumul.pts >= 20000,
+    tier: (c) => tierFromThresholds(c.cumul.pts, [10000, 15000, 20000, 25000]),
+    check: (c) => c.cumul.pts >= 10000,
   },
 ]
 
 /** Évalue tous les badges pour une carrière terminée et renvoie les ids débloqués. */
 export function evaluateBadges(career: Career): string[] {
   return BADGES.filter((b) => b.check(career)).map((b) => b.id)
+}
+
+/** Niveau atteint pour un badge donné (0 = non débloqué). Retombe sur 0/1 pour les badges tout-ou-rien. */
+export function badgeTier(badge: Badge, career: Career): number {
+  if (badge.tier) return badge.tier(career)
+  return badge.check(career) ? 1 : 0
+}
+
+/** Niveaux atteints pour tous les badges d'une carrière terminée, indexés par id (0 = absent). */
+export function evaluateBadgeTiers(career: Career): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const b of BADGES) {
+    const level = badgeTier(b, career)
+    if (level > 0) out[b.id] = level
+  }
+  return out
 }

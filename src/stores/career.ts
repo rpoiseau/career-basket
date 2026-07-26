@@ -42,10 +42,12 @@ import {
   awardLeagueAccolades,
   computeRace,
   createLeague,
+  designateCurrentRival,
   designateRival,
   findLeaguePlayer,
   generateLeagueNews,
   leaguePlayerName,
+  leagueTeamName,
   pickChampion,
   simulateLeagueSeason,
   teamsByConfRank,
@@ -79,9 +81,9 @@ import {
   ROOKIE_CONTRACT_YEARS,
   type ContractOffer,
 } from '../game/contracts'
-import { applyChoice, pickEvent, pickPredraftEvent } from '../game/events/engine'
+import { applyChoice, pickEvent, pickPredraftEvent, resolveResultText } from '../game/events/engine'
 import type { EventContext, EventEffects, GameEvent } from '../game/events/types'
-import { evaluateBadges } from '../game/badges'
+import { evaluateBadges, evaluateBadgeTiers } from '../game/badges'
 import { useMetaStore } from './meta'
 
 export type Phase =
@@ -221,7 +223,7 @@ const LIGUE_BONUS: Record<Ligue, Partial<Attributes>> = {
  * Version du modèle sauvegardé. À incrémenter dès qu'une sauvegarde existante ne peut
  * plus être relue telle quelle : `loadFromStorage` repart alors d'une page blanche.
  */
-const SCHEMA_VERSION = 7
+const SCHEMA_VERSION = 8
 
 interface Persisted {
   schema: number
@@ -249,6 +251,7 @@ interface Persisted {
   amateurChoices: AmateurTeam[]
   draftProjection: { min: number; max: number } | null
   trainingSummary: TrainingSummary | null
+  secondEventDone: boolean
   keyGameContext: 'saison' | 'playoffs'
   keyGameScenario: MatchScenario | null
   keyGameLog: string[]
@@ -300,6 +303,8 @@ export const useCareerStore = defineStore('career', () => {
   const amateurChoices = ref<AmateurTeam[]>([])
   const draftProjection = ref<{ min: number; max: number } | null>(null)
   const trainingSummary = ref<TrainingSummary | null>(null)
+  /** Un second évènement narratif a-t-il déjà été tenté cette saison (voir `maybeSecondEvent`) ? */
+  const secondEventDone = ref(false)
   /** Contexte du money time en cours : décide de ce qui se passe une fois le bilan affiché. */
   const keyGameContext = ref<'saison' | 'playoffs'>('saison')
   const keyGameScenario = ref<MatchScenario | null>(null)
@@ -471,6 +476,7 @@ export const useCareerStore = defineStore('career', () => {
     attrDeltas.value = {}
     milestones.value = []
     trainingSummary.value = null
+    secondEventDone.value = false
     keyGameContext.value = 'saison'
     keyGameScenario.value = null
     keyGameLog.value = []
@@ -572,14 +578,16 @@ export const useCareerStore = defineStore('career', () => {
     if (!c || !ev || eventOutcome.value) return
     const choice = ev.choices[choiceIndex]
 
+    const ctx = buildContext()
     pendingBeforeAttrs.value = { ...c.player.attrs }
     c.player = applyChoice(c.player, choice)
     draftStock.value += choice.effects.draftStock ?? 0
     recordChoice(c, ev.id, choiceIndex, choice.effects.tendance)
-    resultText.value = choice.resultText
+    const resolved = resolveResultText(choice, ctx)
+    resultText.value = resolved
     eventOutcome.value = {
       titre: ev.titre,
-      resultText: choice.resultText,
+      resultText: resolved,
       effects: summarizeEffects(choice.effects),
     }
     save()
@@ -662,6 +670,7 @@ export const useCareerStore = defineStore('career', () => {
     keyGameMomentResult.value = null
     keyGameOutcome.value = null
     trainingSummary.value = null
+    secondEventDone.value = false
     seasonNarratif.value = null
     seasonPending.value = null
     playoffRound.value = 0
@@ -704,14 +713,29 @@ export const useCareerStore = defineStore('career', () => {
     save()
   }
 
-  function nextEvent() {
+  function nextEvent(kind = 'event') {
     if (!career.value) return
-    const e = pickEvent(subRng('event'), buildContext(), seenEventIds.value)
+    const e = pickEvent(subRng(kind), buildContext(), seenEventIds.value)
     currentEvent.value = e
     seenEventIds.value = [...seenEventIds.value, e.id]
     attrDeltas.value = {}
     eventOutcome.value = null
     phase.value = 'event'
+  }
+
+  /**
+   * Tente un second évènement dans la même saison (au plus un) : plus probable si la
+   * saison a déjà été marquée par une blessure ou une course au titre. Renvoie `true`
+   * si un second évènement a effectivement été déclenché (le flux reste en phase 'event').
+   */
+  function maybeSecondEvent(): boolean {
+    if (secondEventDone.value) return false
+    secondEventDone.value = true
+    const ctx = buildContext()
+    const chance = ctx.blessure ? 0.6 : ctx.isContender ? 0.5 : 0.3
+    if (subRng('second-event-roll')() > chance) return false
+    nextEvent('event-2')
+    return true
   }
 
   /** Premier temps d'un évènement de saison : applique les effets et montre la conséquence. */
@@ -721,24 +745,32 @@ export const useCareerStore = defineStore('career', () => {
     if (!c || !ev || eventOutcome.value) return
     const choice = ev.choices[choiceIndex]
 
+    const ctx = buildContext()
     pendingBeforeAttrs.value = { ...c.player.attrs }
     c.player = applyChoice(c.player, choice)
     recordChoice(c, ev.id, choiceIndex, choice.effects.tendance)
-    resultText.value = choice.resultText
+    const resolved = resolveResultText(choice, ctx)
+    resultText.value = resolved
     eventOutcome.value = {
       titre: ev.titre,
-      resultText: choice.resultText,
+      resultText: resolved,
       effects: summarizeEffects(choice.effects),
     }
     save()
   }
 
-  /** Passe de la conséquence de l'évènement au match-clé jouable. */
+  /** Passe de la conséquence de l'évènement au match-clé jouable (ou à un second évènement). */
   function advanceToKeyGame() {
     const c = career.value
     if (!c || !eventOutcome.value) return
-    seasonNarratif.value = eventOutcome.value.resultText
+    seasonNarratif.value = seasonNarratif.value
+      ? `${seasonNarratif.value} ${eventOutcome.value.resultText}`
+      : eventOutcome.value.resultText
     eventOutcome.value = null
+    if (maybeSecondEvent()) {
+      save()
+      return
+    }
     keyGameContext.value = 'saison'
     keyGameScenario.value = generateMatch(subRng('keygame'), c.player)
     keyGameLog.value = []
@@ -1261,7 +1293,6 @@ export const useCareerStore = defineStore('career', () => {
       return `Nouveau trait : ${t.label} ${t.icone}`
     })
     pendingTraitUnlocks.value = []
-    milestones.value = [...jalons, ...breaks.labels, ...traitLabels]
 
     // La ligue distribue ses propres distinctions, puis passe à la saison suivante.
     const championTeamId =
@@ -1273,10 +1304,25 @@ export const useCareerStore = defineStore('career', () => {
       { mvp: mvpRace.classement, dpoy: dpoyRace.classement },
       championTeamId,
     )
+    const outgoingRival = findLeaguePlayer(c.league, c.league.rivalId)
     c.league = advanceLeagueYear(subRng('league-year'), c.league, rivalIds(c), {
       teamId: c.player.teamId,
       ovr: currentOverall.value,
     })
+
+    // Rivalité : protégée un temps (voir `rivalIds`), elle peut ensuite s'éteindre
+    // naturellement — on lui rend hommage puis on en désigne une nouvelle au niveau du joueur.
+    const rivalTurnover: string[] = []
+    if (outgoingRival && !findLeaguePlayer(c.league, outgoingRival.id)) {
+      const newRivalId = designateCurrentRival(c.league, c.player.teamId, currentOverall.value)
+      c.league = { ...c.league, rivalId: newRivalId }
+      rivalTurnover.push(`${leaguePlayerName(outgoingRival)} prend sa retraite : la ligue tourne la page sur cette rivalité.`)
+      const newRival = findLeaguePlayer(c.league, newRivalId)
+      if (newRival) {
+        rivalTurnover.push(`Nouveau rival à suivre : ${leaguePlayerName(newRival)} (${leagueTeamName(newRival)}).`)
+      }
+    }
+    milestones.value = [...jalons, ...breaks.labels, ...traitLabels, ...rivalTurnover]
 
     // Vieillissement (la blessure de la saison a déjà été tirée dans `resolveSeason`),
     // puis paiement du salaire et décompte du contrat.
@@ -1410,6 +1456,7 @@ export const useCareerStore = defineStore('career', () => {
     const matchs = c.saisons.reduce((s, r) => s + r.stats.matchs, 0)
     const equipes = [...new Set(c.saisons.map((s) => `${getTeam(s.teamId).ville} ${getTeam(s.teamId).nom}`))]
     const badges = evaluateBadges(c)
+    const badgeTiers = evaluateBadgeTiers(c)
     const meta = useMetaStore()
     newBadges.value = meta.addEntry({
       id: `${c.seed}-${Date.now()}`,
@@ -1436,6 +1483,7 @@ export const useCareerStore = defineStore('career', () => {
       draftRang: c.draftRang,
       blessuresSubies: c.blessuresSubies,
       badges,
+      badgeTiers,
     })
     save()
   }
@@ -1481,6 +1529,7 @@ export const useCareerStore = defineStore('career', () => {
       amateurChoices: amateurChoices.value,
       draftProjection: draftProjection.value,
       trainingSummary: trainingSummary.value,
+      secondEventDone: secondEventDone.value,
       keyGameContext: keyGameContext.value,
       keyGameScenario: keyGameScenario.value,
       keyGameLog: keyGameLog.value,
@@ -1540,6 +1589,7 @@ export const useCareerStore = defineStore('career', () => {
       amateurChoices.value = data.amateurChoices ?? []
       draftProjection.value = data.draftProjection ?? null
       trainingSummary.value = data.trainingSummary ?? null
+      secondEventDone.value = data.secondEventDone ?? false
       keyGameContext.value = data.keyGameContext ?? 'saison'
       keyGameScenario.value = data.keyGameScenario ?? null
       keyGameLog.value = data.keyGameLog ?? []
@@ -1728,9 +1778,17 @@ function summarizeEffects(effects: EventEffects): EffectChip[] {
   return chips
 }
 
-/** Joueurs de la ligue que le cycle annuel ne doit ni couper ni retirer. */
+/** Nombre de saisons pendant lesquelles le rival de draft est protégé d'une sortie de ligue. */
+const RIVAL_PROTECTION_SEASONS = 12
+
+/**
+ * Joueurs de la ligue que le cycle annuel ne doit ni couper ni retirer. Le rival reste
+ * protégé le temps que la rivalité s'installe, puis peut naturellement partir en retraite
+ * comme n'importe quel joueur de ligue (voir la redésignation dans `finalizeSeason`).
+ */
 function rivalIds(c: Career): string[] {
-  return c.league.rivalId ? [c.league.rivalId] : []
+  if (!c.league.rivalId) return []
+  return c.saisons.length < RIVAL_PROTECTION_SEASONS ? [c.league.rivalId] : []
 }
 
 /** Photographie du rival de promotion en fin de saison, pour la comparaison au récap. */

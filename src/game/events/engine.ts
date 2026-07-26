@@ -46,15 +46,19 @@ function contextualTags(ctx: EventContext): string[] {
   return tags
 }
 
+/** Fenêtre d'évènements récents à éviter de rejouer une fois le pool frais épuisé. */
+const RECENT_WINDOW = 3
+
 function pickFrom(rng: Rng, pool: GameEvent[], seenIds: string[], ctx?: EventContext): GameEvent {
   if (pool.length === 0) throw new Error('Aucun évènement disponible pour ce contexte.')
   const lastId = seenIds[seenIds.length - 1]
   const lastEvent = pool.find((e) => e.id === lastId)
   const fresh = pool.filter((e) => !seenIds.includes(e.id))
   if (fresh.length > 0) return weightedPick(rng, fresh, ctx, lastEvent)
-  // Tous vus : on retombe sur le pool complet en évitant de rejouer le tout dernier.
-  const avoidLast = pool.filter((e) => e.id !== lastId)
-  return weightedPick(rng, avoidLast.length > 0 ? avoidLast : pool, ctx, lastEvent)
+  // Tous vus : on retombe sur le pool complet en évitant de rejouer les derniers vécus.
+  const recent = new Set(seenIds.slice(-RECENT_WINDOW))
+  const avoidRecent = pool.filter((e) => !recent.has(e.id))
+  return weightedPick(rng, avoidRecent.length > 0 ? avoidRecent : pool, ctx, lastEvent)
 }
 
 /**
@@ -99,6 +103,11 @@ export function applyChoice(player: Player, choice: EventChoice): Player {
     standing,
     alchimie: clamp(player.alchimie + (e.alchimie ?? 0), 0, 100),
   }
+}
+
+/** Résout le texte de conséquence d'un choix, statique ou dépendant du contexte. */
+export function resolveResultText(choice: EventChoice, ctx: EventContext): string {
+  return typeof choice.resultText === 'function' ? choice.resultText(ctx) : choice.resultText
 }
 
 function clamp(v: number, min: number, max: number): number {

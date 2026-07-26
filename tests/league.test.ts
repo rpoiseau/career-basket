@@ -258,16 +258,19 @@ describe('courses individuelles', () => {
 })
 
 describe('fil d’actu de la ligue', () => {
-  it('ne dépasse jamais 3 brèves, et se limite au classement avant toute simulation de stats', () => {
+  it('ne dépasse jamais 4 brèves, et se limite au classement avant toute simulation de stats', () => {
     const vierge = newLeague()
     // Les bilans existent dès la création (standings simulés), mais aucun joueur n'a
-    // encore de ligne de stats : seule la brève « meilleure équipe » peut sortir.
-    expect(generateLeagueNews(vierge).length).toBe(1)
+    // encore de ligne de stats : seules les brèves « meilleure équipe » et, si la course
+    // est serrée, « course au titre » peuvent sortir (le rival n'est pas encore désigné).
+    const newsVierge = generateLeagueNews(vierge)
+    expect(newsVierge.length).toBeGreaterThanOrEqual(1)
+    expect(newsVierge.length).toBeLessThanOrEqual(2)
 
     const jouee = simulateLeagueSeason(mulberry32(3), vierge)
     const news = generateLeagueNews(jouee)
     expect(news.length).toBeGreaterThan(1)
-    expect(news.length).toBeLessThanOrEqual(3)
+    expect(news.length).toBeLessThanOrEqual(4)
   })
 
   it('cite le meilleur marqueur et la meilleure équipe par leur nom réel', () => {

@@ -16,13 +16,17 @@ export function ageOneYear(rng: Rng, player: Player): AgingResult {
   const next: Player = { ...player, attrs: { ...player.attrs } }
   next.age += 1
 
-  // Courbe de développement selon l'âge.
+  // Courbe de développement selon l'âge, modulée par le potentiel caché (≥ 1) : un
+  // prospect prometteur progresse plus vite jeune et décline plus lentement en fin de
+  // carrière, sans jamais être pénalisé par rapport à la courbe standard.
+  const potentiel = player.potentiel ?? 1
+  const declineSoftening = 2 - potentiel // ≤ 1 puisque potentiel ≥ 1
   let drift: number
-  if (next.age <= 21) drift = 2.4
-  else if (next.age <= 27) drift = 1.1
+  if (next.age <= 21) drift = 2.4 * potentiel
+  else if (next.age <= 27) drift = 1.1 * potentiel
   else if (next.age <= 30) drift = 0
-  else if (next.age <= 33) drift = -1.6
-  else drift = -3.2
+  else if (next.age <= 33) drift = -1.6 * declineSoftening
+  else drift = -3.2 * declineSoftening
 
   // Le mental progresse avec l'expérience, même en fin de carrière.
   for (const key of ATTR_KEYS) {

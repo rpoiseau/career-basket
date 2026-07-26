@@ -1,4 +1,4 @@
-import type { GameEvent } from './types'
+import type { EventContext, GameEvent } from './types'
 
 // Pool d'évènements narratifs, data-driven et facilement extensible.
 // `stage` cible l'étape de carrière ; l'engine filtre (stage + condition) puis tire au seed.
@@ -278,6 +278,11 @@ export const EVENTS: GameEvent[] = [
         effects: { alchimie: -8, attrs: { mental: 3 }, tendance: { ego: 3 } },
         resultText: 'Tu remets les choses au clair. Le vestiaire est calmé, mais refroidi.',
       },
+      {
+        label: 'Laisser le coach trancher',
+        effects: { alchimie: 2, standing: { direction: 2 }, tendance: { collectif: 1 } },
+        resultText: 'Tu t’en remets à la hiérarchie sportive. Une position en retrait, mais sans dégâts.',
+      },
     ],
   },
   {
@@ -315,6 +320,11 @@ export const EVENTS: GameEvent[] = [
         label: 'Signer par loyauté',
         effects: { alchimie: 10, standing: { direction: 6, fans: 6 }, tendance: { loyaute: 5 }, argent: 2 },
         resultText: 'Tu fais un geste pour la franchise. Les fans et le vestiaire t’adorent.',
+      },
+      {
+        label: 'Négocier un compromis',
+        effects: { argent: 4, alchimie: 2, standing: { direction: 1 }, tendance: { collectif: 2 } },
+        resultText: 'Vous trouvez un terrain d’entente. Personne n’est totalement satisfait, mais la relation tient.',
       },
     ],
   },
@@ -394,6 +404,11 @@ export const EVENTS: GameEvent[] = [
         effects: { standing: { fans: -4, direction: -2 }, tendance: { ego: 3 }, attrs: { mental: 2 } },
         resultText: 'Tu fais savoir que tu veux gagner. Le froid s’installe, mais un titre se mérite.',
       },
+      {
+        label: 'Rester professionnel, ne rien dire',
+        effects: { attrs: { mental: 2 }, standing: { medias: 2 }, tendance: { travail: 1 } },
+        resultText: 'Tu laisses parler les rumeurs et te concentres sur le terrain. Ni vague, ni faiblesse affichée.',
+      },
     ],
   },
   {
@@ -470,6 +485,11 @@ export const EVENTS: GameEvent[] = [
         effects: { alchimie: 10, attrs: { qi: 3 }, sante: 4, standing: { fans: 3 }, tendance: { collectif: 3 } },
         resultText: 'Tu profites de chaque instant en préparant la relève. Sérénité.',
       },
+      {
+        label: 'Doser l’effort avec le staff',
+        effects: { sante: 2, attrs: { qi: 2 }, alchimie: 4, tendance: { collectif: 1 } },
+        resultText: 'Tu construis un plan de charge avec le staff médical. Ni sacrifice total, ni retrait : une fin maîtrisée.',
+      },
     ],
   },
 
@@ -490,6 +510,11 @@ export const EVENTS: GameEvent[] = [
         label: 'Servir le coéquipier démarqué',
         effects: { attrs: { passe: 3, qi: 3 }, alchimie: 6, standing: { fans: 2 }, tendance: { collectif: 3, clutch: 1 } },
         resultText: 'Le bon basket : la passe supplémentaire. Tes coéquipiers t’adorent.',
+      },
+      {
+        label: 'Feinter et décider au dernier instant',
+        effects: { attrs: { mental: 2, qi: 2 }, sante: -2, tendance: { clutch: 1, ego: 1 } },
+        resultText: 'Tu gardes toutes les options ouvertes jusqu’à la dernière seconde. Un vrai clutch sait lire le bon moment.',
       },
     ],
   },
@@ -548,6 +573,11 @@ export const EVENTS: GameEvent[] = [
         effects: { standing: { medias: 6, fans: 2, direction: -4 }, alchimie: -6, tendance: { ego: 2, showman: 1 } },
         resultText: 'Ton franc-parler fait le buzz. Certains applaudissent, d’autres grincent.',
       },
+      {
+        label: 'Rester évasif, ne pas trancher',
+        effects: { standing: { medias: 1 }, tendance: { collectif: 1 } },
+        resultText: 'Tu botte en touche avec un sourire. Ni polémique, ni prise de risque.',
+      },
     ],
   },
 
@@ -563,12 +593,18 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Prendre le leadership offensif',
         effects: { attrs: { tir: 3, mental: 3 }, standing: { medias: 6, fans: 2 }, tendance: { ego: 1, clutch: 1 }, sante: -4 },
-        resultText: 'Tu portes l’attaque dans les moments chauds. Le titre est à portée.',
+        resultText: (ctx: EventContext) =>
+          ctx.titres > 0
+            ? `Tu portes l’attaque dans les moments chauds. Avec déjà ${ctx.titres} titre${ctx.titres > 1 ? 's' : ''} en poche, un ${ctx.titres + 1}ᵉ est à portée.`
+            : 'Tu portes l’attaque dans les moments chauds. Le premier titre de ta carrière est à portée.',
       },
       {
         label: 'Verrouiller en défense',
         effects: { attrs: { defense: 4, qi: 2 }, alchimie: 6, standing: { fans: 2 }, tendance: { collectif: 2 } },
-        resultText: 'Tu prends le meilleur adverse à ta charge. Les arrêts gagnent les séries.',
+        resultText: (ctx: EventContext) =>
+          ctx.titres > 0
+            ? `Tu prends le meilleur adverse à ta charge, comme lors de tes ${ctx.titres} campagnes victorieuses. Les arrêts gagnent les séries.`
+            : 'Tu prends le meilleur adverse à ta charge. Les arrêts gagnent les séries.',
       },
     ],
   },
@@ -583,12 +619,13 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Signer à vie ici',
         effects: { alchimie: 12, standing: { fans: 12, direction: 6 }, tendance: { loyaute: 6 }, argent: 3 },
-        resultText: 'Ton maillot finira au plafond. Tu deviens indissociable de la franchise.',
+        resultText: (ctx: EventContext) =>
+          `Ton maillot finira au plafond des ${ctx.team ? `${ctx.team.ville} ${ctx.team.nom}` : 'la franchise'}. Tu deviens indissociable du club.`,
       },
       {
         label: 'Garder ta liberté',
         effects: { attrs: { mental: 3 }, standing: { medias: 2 }, tendance: { ego: 1 } },
-        resultText: 'Tu gardes toutes tes options ouvertes pour la fin de ta carrière.',
+        resultText: (ctx: EventContext) => `À ${ctx.player.age} ans, tu gardes toutes tes options ouvertes pour la fin de ta carrière.`,
       },
     ],
   },
@@ -623,12 +660,13 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Revenir prudemment',
         effects: { sante: 12, attrs: { qi: 2 }, tendance: { travail: 1 } },
-        resultText: 'Tu reviens par paliers, sans forcer. Le corps répond bien.',
+        resultText: (ctx: EventContext) => `Tu reviens par paliers après ${ctx.blessure ?? 'ta blessure'}, sans forcer. Le corps répond bien.`,
       },
       {
         label: 'Forcer le retour',
         effects: { standing: { fans: 4, direction: 2 }, sante: -8, attrs: { mental: 3 }, tendance: { durete: 3 } },
-        resultText: 'Tu grilles les étapes pour aider l’équipe. Courageux, mais risqué.',
+        resultText: (ctx: EventContext) =>
+          `Tu grilles les étapes de ta reprise après ${ctx.blessure ?? 'ta blessure'} pour aider l’équipe. Courageux, mais risqué.`,
       },
     ],
   },
@@ -643,12 +681,14 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Réunir le groupe',
         effects: { alchimie: 15, attrs: { qi: 2 }, standing: { direction: 3 }, tendance: { collectif: 5 } },
-        resultText: 'Réunion, franc-parler, dîner d’équipe : tu recolles les morceaux.',
+        resultText: (ctx: EventContext) =>
+          `Réunion, franc-parler, dîner d’équipe : tu recolles les morceaux d’un vestiaire tombé à ${ctx.player.alchimie}/100 d’alchimie.`,
       },
       {
         label: 'Faire le ménage par le jeu',
         effects: { attrs: { tir: 3, mental: 3 }, alchimie: 4, sante: -3, tendance: { ego: 2, durete: 1 } },
-        resultText: 'Tu réponds sur le terrain et entraînes les autres dans ton sillage.',
+        resultText: (ctx: EventContext) =>
+          `Tu réponds sur le terrain et entraînes les autres dans ton sillage, malgré une alchimie tombée à ${ctx.player.alchimie}/100.`,
       },
     ],
   },
@@ -683,12 +723,14 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Retravailler tes lacunes',
         effects: { attrs: { defense: 3, mental: 3 }, sante: -2, tendance: { travail: 3 } },
-        resultText: 'Tu identifies ce qui a manqué et t’attaques au problème sans détour.',
+        resultText: (ctx: EventContext) =>
+          `Éliminés en ${ctx.lastSeason?.playoffs ?? 'playoffs'}, tu identifies ce qui a manqué et t’attaques au problème sans détour.`,
       },
       {
         label: 'Tourner la page vite',
         effects: { sante: 8, alchimie: 4, tendance: { collectif: 1 } },
-        resultText: 'Tu ne ressasses pas. L’énergie du groupe repart sur de bonnes bases.',
+        resultText: (ctx: EventContext) =>
+          `Malgré une sortie en ${ctx.lastSeason?.playoffs ?? 'playoffs'}, tu ne ressasses pas. L’énergie du groupe repart sur de bonnes bases.`,
       },
     ],
   },
@@ -760,12 +802,14 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Aller chercher le record',
         effects: { attrs: { tir: 3, finition: 2 }, standing: { medias: 12, fans: 4 }, tendance: { ego: 2, showman: 2 }, sante: -4 },
-        resultText: 'Tu forces le destin. Ton nom s’inscrit dans les livres d’histoire.',
+        resultText: (ctx: EventContext) =>
+          `Tu forces le destin, avec ${ctx.cumul.pts.toLocaleString('fr-FR')} points déjà inscrits en carrière. Ton nom s’ancre dans les livres d’histoire.`,
       },
       {
         label: 'Laisser venir naturellement',
         effects: { attrs: { qi: 3, mental: 2 }, alchimie: 6, standing: { fans: 2 }, tendance: { collectif: 2 } },
-        resultText: 'Tu joues collectif ; le record viendra sans dénaturer ton jeu.',
+        resultText: (ctx: EventContext) =>
+          `Tu joues collectif à ${ctx.cumul.pts.toLocaleString('fr-FR')} points en carrière ; le record viendra sans dénaturer ton jeu.`,
       },
     ],
   },
@@ -784,12 +828,14 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Répondre sur le terrain',
         effects: { attrs: { mental: 3, tir: 2 }, sante: -3, standing: { medias: 4 }, tendance: { ego: 1, clutch: 1 } },
-        resultText: 'Tu transformes la frustration en carburant. Le prochain match sera ta réponse.',
+        resultText: (ctx: EventContext) =>
+          `Tu transformes la frustration en carburant : ${ctx.ovr} d’overall contre ${ctx.rivalOvr} pour ${ctx.rivalName ?? 'ton rival'}. Le prochain match sera ta réponse.`,
       },
       {
         label: 'Ignorer le bruit, rester toi-même',
         effects: { alchimie: 5, tendance: { collectif: 2 } },
-        resultText: 'Tu refuses de te définir par rapport à un autre. Ton groupe apprécie la sérénité.',
+        resultText: (ctx: EventContext) =>
+          `Tu refuses de te définir par rapport à ${ctx.rivalName ?? 'un autre'}. Ton groupe apprécie la sérénité.`,
       },
     ],
   },
@@ -804,12 +850,14 @@ export const EVENTS: GameEvent[] = [
       {
         label: 'Savourer et en rajouter',
         effects: { standing: { medias: 6, fans: 2 }, tendance: { ego: 3, showman: 2 } },
-        resultText: 'Tu assumes ton statut sans complexe. La hype monte encore.',
+        resultText: (ctx: EventContext) =>
+          `Tu assumes ton statut sans complexe : ${ctx.ovr} contre ${ctx.rivalOvr} pour ${ctx.rivalName ?? 'ton rival'}. La hype monte encore.`,
       },
       {
         label: 'Rester humble publiquement',
         effects: { standing: { fans: 4 }, tendance: { collectif: 2 } },
-        resultText: 'Tu renvoies le mérite au groupe. Le public t’aime encore plus pour ça.',
+        resultText: (ctx: EventContext) =>
+          `Tu renvoies le mérite au groupe, même avec ${ctx.rivalOvr} d’overall de moins pour ${ctx.rivalName ?? 'ton rival'}. Le public t’aime encore plus pour ça.`,
       },
     ],
   },

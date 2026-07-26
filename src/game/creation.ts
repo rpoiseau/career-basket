@@ -125,6 +125,17 @@ export function deriveAttributes(rng: Rng, poste: Poste, archetype: Archetype): 
   return attrs
 }
 
+/**
+ * Tire le potentiel caché du prospect. Toujours ≥ 1 (jamais de pénalité) : environ la
+ * moitié des joueurs tombent pile sur la courbe standard, l'autre moitié se répartit
+ * jusqu'à un plafond de prospect générationnel.
+ */
+function rollPotentiel(rng: Rng): number {
+  const g = (rng() + rng() + rng()) / 3 // ~triangulaire, centré sur 0.5
+  const bonus = Math.max(0, (g - 0.5) * 2 * 0.3)
+  return Math.round((1 + bonus) * 100) / 100
+}
+
 export interface CreationChoice {
   prenom: string
   nom: string
@@ -188,5 +199,6 @@ export function buildPlayer(rng: Rng, choice: CreationChoice): Player {
     contratAnnees: 0,
     contratRookie: false,
     matchsReportes: 0,
+    potentiel: rollPotentiel(rng),
   }
 }

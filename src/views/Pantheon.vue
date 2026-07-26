@@ -40,6 +40,7 @@ function confirmClear() {
           :key="b.id"
           :badge-id="b.id"
           :unlocked="meta.unlockedBadges.includes(b.id)"
+          :level="meta.badgeTiers[b.id]"
         />
       </div>
     </div>
@@ -112,7 +113,13 @@ function confirmClear() {
             <span class="text-slate-200">{{ e.equipes.join(', ') }}</span>
           </div>
           <div v-if="e.badges.length" class="flex flex-wrap gap-1.5 border-t border-line pt-2">
-            <BadgeIcon v-for="id in e.badges" :key="id" :badge-id="id" :unlocked="true" />
+            <BadgeIcon
+              v-for="id in e.badges"
+              :key="id"
+              :badge-id="id"
+              :unlocked="true"
+              :level="e.badgeTiers?.[id]"
+            />
           </div>
         </div>
       </li>

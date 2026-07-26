@@ -23,8 +23,11 @@ export interface EventChoice {
   label: string
   /** Effets appliqués au joueur si ce choix est retenu. */
   effects: EventEffects
-  /** Texte de conséquence affiché après le choix. */
-  resultText: string
+  /**
+   * Texte de conséquence affiché après le choix. Une fonction du contexte permet de
+   * refléter l'overall, le rival ou les cumuls réels du joueur plutôt qu'un texte figé.
+   */
+  resultText: string | ((ctx: EventContext) => string)
 }
 
 /**

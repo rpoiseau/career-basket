@@ -436,6 +436,17 @@ export function designateRival(state: LeagueState, playerTeamId: string): string
 }
 
 /**
+ * Désigne un nouveau rival en cours de carrière (contrairement à `designateRival`, pas
+ * restreint à une classe de draft) : le joueur de ligue le plus proche en niveau, hors
+ * de sa propre équipe. Sert à relancer une rivalité quand la précédente prend sa retraite.
+ */
+export function designateCurrentRival(state: LeagueState, playerTeamId: string, playerOvr: number): string | null {
+  const candidats = state.players.filter((p) => p.teamId !== playerTeamId)
+  if (candidats.length === 0) return null
+  return [...candidats].sort((a, b) => Math.abs(a.ovr - playerOvr) - Math.abs(b.ovr - playerOvr) || b.ovr - a.ovr)[0].id
+}
+
+/**
  * Valeur d'un joueur aux yeux de sa franchise, qui décide qui est conservé quand
  * l'effectif déborde. Le niveau brut prime, mais la jeunesse compte : une organisation
  * garde son premier choix de draft plutôt qu'un vétéran au même niveau.
@@ -677,7 +688,27 @@ export function generateLeagueNews(state: LeagueState): string[] {
     news.push(`${leaguePlayerName(blesse)} n’aura disputé que ${blesse.stats.matchs} matchs cette saison, freiné par les blessures.`)
   }
 
-  return news.slice(0, 3)
+  const rival = findLeaguePlayer(state, state.rivalId)
+  if (rival && rival.stats.matchs > 0) {
+    news.push(
+      `Rival à suivre : ${leaguePlayerName(rival)} (${leagueTeamName(rival)}) tourne à ${rival.stats.pts} pts, ${rival.stats.reb} reb et ${rival.stats.ast} pd/match.`,
+    )
+  }
+
+  const parVictoires = [...TEAMS].sort(
+    (a, b) => (state.standings[b.id]?.victoires ?? 0) - (state.standings[a.id]?.victoires ?? 0),
+  )
+  const dauphine = parVictoires[1]
+  if (meilleureEquipe && dauphine && bilan) {
+    const ecart = bilan.victoires - (state.standings[dauphine.id]?.victoires ?? 0)
+    if (ecart <= 3) {
+      news.push(
+        `Course au titre serrée : les ${dauphine.ville} ${dauphine.nom} ne sont qu’à ${ecart} victoire${ecart > 1 ? 's' : ''} des ${meilleureEquipe.ville} ${meilleureEquipe.nom}.`,
+      )
+    }
+  }
+
+  return news.slice(0, 4)
 }
 
 /** Retrouve un joueur de la ligue par son identifiant. */

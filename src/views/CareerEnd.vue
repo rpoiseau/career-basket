@@ -3,7 +3,7 @@ import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCareerStore } from '../stores/career'
 import { isHallOfFame, legendTitle } from '../game/awards'
-import { BADGES } from '../game/badges'
+import { BADGES, evaluateBadgeTiers } from '../game/badges'
 import { MEDAILLE_ICONES } from '../data/nationalTeams'
 import { TRAITS } from '../game/traits'
 import CareerHistory from '../components/CareerHistory.vue'
@@ -24,6 +24,7 @@ const c = computed(() => career.career)
 const hof = computed(() => (c.value ? isHallOfFame(c.value) : false))
 const titre = computed(() => (c.value ? legendTitle(c.value.legendScore, hof.value) : ''))
 const newBadgeInfos = computed(() => BADGES.filter((b) => career.newBadges.includes(b.id)))
+const badgeTiers = computed(() => (c.value ? evaluateBadgeTiers(c.value) : {}))
 const traitInfos = computed(() => TRAITS.filter((t) => c.value?.traits.includes(t.id)))
 const moyennes = computed(() => {
   if (!c.value) return null
@@ -70,7 +71,13 @@ function newCareer() {
         🎖️ Nouveau{{ newBadgeInfos.length > 1 ? 'x' : '' }} badge{{ newBadgeInfos.length > 1 ? 's' : '' }} débloqué{{ newBadgeInfos.length > 1 ? 's' : '' }}
       </div>
       <div class="flex flex-wrap justify-center gap-2">
-        <BadgeIcon v-for="b in newBadgeInfos" :key="b.id" :badge-id="b.id" :unlocked="true" />
+        <BadgeIcon
+          v-for="b in newBadgeInfos"
+          :key="b.id"
+          :badge-id="b.id"
+          :unlocked="true"
+          :level="badgeTiers[b.id]"
+        />
       </div>
     </div>
 

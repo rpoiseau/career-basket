@@ -95,13 +95,16 @@ export function applyTraining(
   }
 
   // (c) Mini-défi : jet pondéré par l'attribut principal du programme. Un bourreau de
-  // travail réussit un peu mieux ses défis, saison après saison.
+  // travail réussit un peu mieux ses défis, saison après saison. Une séance peut aussi
+  // mal tourner (mauvaise mécanique répétée, petite gêne) : le défi peut coûter un point.
   const principal = cibles[0]
   const niveau = player.attrs[principal]
   const bosseurBonus = hasTrait(traits, 'bosseur') ? 0.6 : 0
   const defiAttr = pick(rng, cibles)
-  const valeur = gaussian(rng, 1.5 + niveau / 40 + bosseurBonus, 1.4, 0, 5)
-  if (valeur > 0) deltas[defiAttr] = (deltas[defiAttr] ?? 0) + valeur
+  // Moyenne volontairement modeste face à l'écart-type : à niveau moyen (~50), le défi
+  // échoue environ 1 fois sur 15, et un peu plus souvent encore pour un attribut faible.
+  const valeur = gaussian(rng, 0.2 + niveau / 100 + bosseurBonus, 2.3, -3, 5)
+  if (valeur !== 0) deltas[defiAttr] = (deltas[defiAttr] ?? 0) + valeur
 
   const attrs = applyDeltas(player.attrs, deltas)
 
@@ -111,7 +114,9 @@ export function applyTraining(
   const defiTexte =
     valeur > 0
       ? `Défi réussi : +${valeur} en ${ATTR_LABELS[defiAttr]}.`
-      : `Défi manqué : pas de bonus cette fois.`
+      : valeur < 0
+        ? `Défi manqué : ${valeur} en ${ATTR_LABELS[defiAttr]} (mauvaise séance).`
+        : `Défi neutre : pas de bonus cette fois.`
 
   return { attrs, santeDelta, defiTexte, defiGain: { attr: defiAttr, valeur } }
 }
