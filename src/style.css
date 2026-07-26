@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-ink text-slate-100 antialiased;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 font-semibold
+      transition active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply btn bg-court text-ink hover:bg-court-light;
+  }
+  .btn-ghost {
+    @apply btn border border-line bg-panel text-slate-100 hover:border-court;
+  }
+  .panel {
+    @apply rounded-2xl border border-line bg-panel;
+  }
+}
